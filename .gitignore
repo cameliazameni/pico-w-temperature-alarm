@@ -1,0 +1,11 @@
+# Safety net: secrets and generated files are never committed
+
+# Wi-Fi password, server IP and API key
+secrets.h
+.env
+
+# Generated / local files
+build/
+node_modules/
+*.db
+.vscode/
