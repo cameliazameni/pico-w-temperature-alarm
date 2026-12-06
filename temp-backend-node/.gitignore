@@ -1,0 +1,6 @@
+# Secrets and local data: never push these
+.env
+*.db
+
+# Installed packages (recreated with "npm install")
+node_modules/
