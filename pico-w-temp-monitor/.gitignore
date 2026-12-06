@@ -1,0 +1,5 @@
+build
+!.vscode/*
+
+# Private settings (Wi-Fi password, API key): never push
+include/secrets.h
