@@ -1,0 +1,178 @@
+{
+  "info": {
+    "name": "Temperature backend",
+    "description": "Tests for the Pico W temperature backend. Set the collection variable api_key to the key from your .env file.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "api_key",
+      "value": "PASTE-YOUR-KEY-HERE"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. POST a normal reading (25 C)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/readings",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "readings"
+          ]
+        },
+        "description": "Expected: 201 Created, alarm = false",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"temperature\": 25}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "2. POST a hot reading (35 C)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/readings",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "readings"
+          ]
+        },
+        "description": "Expected: 201 Created, alarm = true",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"temperature\": 35}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "3. GET all readings",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/readings?limit=50",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "readings"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "50"
+            }
+          ]
+        },
+        "description": "Expected: 200 OK and a list, newest first"
+      }
+    },
+    {
+      "name": "4. Security: POST without API key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/readings",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "readings"
+          ]
+        },
+        "description": "Expected: 401 Unauthorized",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"temperature\": 25}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "5. Security: POST invalid value (SQL injection attempt)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/readings",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "readings"
+          ]
+        },
+        "description": "Expected: 422. The value is rejected because it is not a number, and the table is not harmed.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"temperature\": \"25); DROP TABLE readings;--\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

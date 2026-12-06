@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Temperature Dashboard</title>
+<style>
+  :root {
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e;
+    --line: #e4e3df; --series: #2a78d6; --good: #0a7d0a; --critical: #d03b3b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font-family: system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--ink2); font-weight: 600; }
+  #connection { font-size: 13px; color: var(--ink2); }
+  #connection::before { content: "\25CF"; margin-right: 6px; color: #b0aea6; }
+  #connection.live::before { color: var(--good); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+          padding: 20px; margin-top: 16px; }
+  .now { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  #latest { font-size: 64px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  #status { font-size: 20px; font-weight: 700; padding: 8px 16px; border-radius: 8px;
+            border: 2px solid var(--line); color: var(--ink2); }
+  #status.ok { border-color: var(--good); color: var(--good); }
+  #status.alert { border-color: var(--critical); color: #fff; background: var(--critical); }
+  #updated { color: var(--ink2); font-size: 14px; }
+  #chartbox { position: relative; }
+  svg { width: 100%; height: auto; display: block; }
+  #tooltip { position: absolute; pointer-events: none; background: var(--ink); color: #fff;
+             font-size: 13px; padding: 6px 8px; border-radius: 6px; white-space: nowrap;
+             transform: translate(-50%, -130%); display: none; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink2); font-weight: 600; }
+  .empty { color: var(--ink2); padding: 24px 0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Temperature Dashboard</h1>
+    <span id="connection">Connecting...</span>
+  </header>
+
+  <section class="card">
+    <h2>Latest reading</h2>
+    <div class="now">
+      <div id="latest">-- &deg;C</div>
+      <div id="status">No data</div>
+      <div id="updated"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Temperature over time (&deg;C), alarm above 30</h2>
+    <div id="chartbox">
+      <svg id="chart" viewBox="0 0 860 300" role="img" aria-label="Line chart of temperature readings"></svg>
+      <div id="tooltip"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Last 10 readings</h2>
+    <table>
+      <thead><tr><th>#</th><th>Time</th><th>Temperature</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const LIMIT = 30;          // alarm threshold, same as the backend
+const MAX_POINTS = 50;     // how many readings the chart shows
+let readings = [];         // oldest first
+
+const $ = (id) => document.getElementById(id);
+const timeText = (iso) => new Date(iso).toLocaleTimeString();
+const statusText = (r) => r.alarm ? "\u26A0 ALERT" : "\u2713 OK";
+
+function render() {
+  renderLatest();
+  renderChart();
+  renderTable();
+}
+
+function renderLatest() {
+  const last = readings[readings.length - 1];
+  if (!last) return;
+  $("latest").innerHTML = last.temperature.toFixed(1) + " &deg;C";
+  $("status").textContent = statusText(last);
+  $("status").className = last.alarm ? "alert" : "ok";
+  $("updated").textContent = "Reading #" + last.id + " at " + timeText(last.time);
+}
+
+function renderTable() {
+  const rows = readings.slice(-10).reverse().map((r) =>
+    "<tr><td>" + r.id + "</td><td>" + timeText(r.time) + "</td><td>" +
+    r.temperature.toFixed(1) + " &deg;C</td><td>" + statusText(r) + "</td></tr>");
+  $("rows").innerHTML = rows.join("") ||
+    '<tr><td colspan="4" class="empty">No readings yet. Send one with POST /readings.</td></tr>';
+}
+
+// Chart geometry (in SVG units)
+const W = 860, H = 300, LEFT = 44, RIGHT = 70, TOP = 16, BOTTOM = 30;
+let points = [];   // screen positions of the readings, for the hover tooltip
+
+function renderChart() {
+  const svg = $("chart");
+  if (readings.length === 0) {
+    svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle" fill="#52514e" font-size="14">No readings yet</text>';
+    return;
+  }
+  const temps = readings.map((r) => r.temperature);
+  let lo = Math.min(...temps, LIMIT) - 5, hi = Math.max(...temps, LIMIT) + 5;
+  lo = Math.floor(lo / 5) * 5; hi = Math.ceil(hi / 5) * 5;
+
+  const x = (i) => readings.length === 1 ? (LEFT + W - RIGHT) / 2
+                 : LEFT + i * (W - LEFT - RIGHT) / (readings.length - 1);
+  const y = (t) => TOP + (hi - t) * (H - TOP - BOTTOM) / (hi - lo);
+
+  let out = "";
+  // Grid lines and y-axis labels
+  const step = (hi - lo) > 40 ? 10 : 5;
+  for (let t = lo; t <= hi; t += step) {
+    out += '<line x1="' + LEFT + '" x2="' + (W - RIGHT) + '" y1="' + y(t) + '" y2="' + y(t) + '" stroke="#e4e3df" stroke-width="1"/>';
+    out += '<text x="' + (LEFT - 8) + '" y="' + (y(t) + 4) + '" text-anchor="end" fill="#52514e" font-size="12">' + t + '</text>';
+  }
+  // Alarm threshold
+  out += '<line x1="' + LEFT + '" x2="' + (W - RIGHT) + '" y1="' + y(LIMIT) + '" y2="' + y(LIMIT) + '" stroke="#d03b3b" stroke-width="1.5" stroke-dasharray="6 4"/>';
+  out += '<text x="' + (W - RIGHT + 6) + '" y="' + (y(LIMIT) + 4) + '" fill="#52514e" font-size="12">Alarm 30</text>';
+  // The temperature line
+  points = readings.map((r, i) => ({ x: x(i), y: y(r.temperature), r }));
+  if (points.length > 1) {
+    out += '<polyline fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" points="' +
+           points.map((p) => p.x + "," + p.y).join(" ") + '"/>';
+  }
+  // Dots: red ring when the reading is an alarm
+  for (const p of points) {
+    out += '<circle cx="' + p.x + '" cy="' + p.y + '" r="4" fill="' + (p.r.alarm ? "#d03b3b" : "#2a78d6") + '" stroke="#fcfcfb" stroke-width="2"/>';
+  }
+  // First and last time on the x-axis
+  out += '<text x="' + LEFT + '" y="' + (H - 8) + '" fill="#52514e" font-size="12">' + timeText(readings[0].time) + '</text>';
+  if (readings.length > 1) {
+    out += '<text x="' + (W - RIGHT) + '" y="' + (H - 8) + '" text-anchor="end" fill="#52514e" font-size="12">' + timeText(readings[readings.length - 1].time) + '</text>';
+  }
+  out += '<circle id="hoverdot" r="7" fill="none" stroke="#0b0b0b" stroke-width="1.5" visibility="hidden"/>';
+  svg.innerHTML = out;
+}
+
+// Hover: show the nearest reading
+$("chart").addEventListener("mousemove", (event) => {
+  if (points.length === 0) return;
+  const box = $("chart").getBoundingClientRect();
+  const sx = (event.clientX - box.left) * W / box.width;
+  let best = points[0];
+  for (const p of points) if (Math.abs(p.x - sx) < Math.abs(best.x - sx)) best = p;
+  const dot = $("hoverdot");
+  dot.setAttribute("cx", best.x); dot.setAttribute("cy", best.y); dot.setAttribute("visibility", "visible");
+  const tip = $("tooltip");
+  tip.textContent = best.r.temperature.toFixed(1) + " \u00B0C at " + timeText(best.r.time) + (best.r.alarm ? " (ALERT)" : "");
+  tip.style.left = (best.x * box.width / W) + "px";
+  tip.style.top = (best.y * box.height / H) + "px";
+  tip.style.display = "block";
+});
+$("chart").addEventListener("mouseleave", () => {
+  $("tooltip").style.display = "none";
+  const dot = $("hoverdot"); if (dot) dot.setAttribute("visibility", "hidden");
+});
+
+// 1. Load the history with a normal GET request
+async function loadHistory() {
+  const response = await fetch("/readings?limit=" + MAX_POINTS);
+  readings = (await response.json()).reverse();   // server sends newest first
+  render();
+}
+
+// 2. Then listen for new readings over a WebSocket
+function connect() {
+  const protocol = location.protocol === "https:" ? "wss://" : "ws://";
+  const socket = new WebSocket(protocol + location.host + "/ws");
+  socket.onopen = () => { $("connection").textContent = "Live"; $("connection").className = "live"; };
+  socket.onmessage = (event) => {
+    readings.push(JSON.parse(event.data));
+    if (readings.length > MAX_POINTS) readings.shift();
+    render();
+  };
+  socket.onclose = () => {
+    $("connection").textContent = "Disconnected, retrying..."; $("connection").className = "";
+    setTimeout(() => { loadHistory().catch(() => {}); connect(); }, 3000);
+  };
+}
+
+render();
+loadHistory().catch(() => {});
+connect();
+</script>
+</body>
+</html>
